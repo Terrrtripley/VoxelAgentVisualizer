@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Voxel Farm — Isometric Diorama</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    background: linear-gradient(#4d9fe0 0%, #8ec7ec 45%, #ffd9a6 72%, #ffb377 100%);
+  }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  /* Subtle depth-of-field: blur only toward the far screen edges (tilt-shift diorama feel) */
+  #dof {
+    position: fixed; inset: 0; pointer-events: none;
+    backdrop-filter: blur(3.2px) saturate(1.05);
+    -webkit-backdrop-filter: blur(3.2px) saturate(1.05);
+    -webkit-mask-image: radial-gradient(ellipse 74% 70% at 50% 44%, transparent 54%, rgba(0,0,0,0.8) 90%, #000 100%);
+    mask-image: radial-gradient(ellipse 74% 70% at 50% 44%, transparent 54%, rgba(0,0,0,0.8) 90%, #000 100%);
+  }
+  /* Warm vignette to sell the golden-hour mood */
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse 92% 88% at 50% 42%, transparent 60%, rgba(48,26,8,0.22) 100%);
+  }
+  /* Gentle fade-in on load */
+  #fade {
+    position: fixed; inset: 0; pointer-events: none;
+    background: #ffe3b8;
+    animation: fadeOut 1.6s ease 0.15s forwards;
+  }
+  @keyframes fadeOut { to { opacity: 0; visibility: hidden; } }
+
+  #tag {
+    position: fixed; left: 18px; bottom: 14px; pointer-events: none;
+    font: 600 11px/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    letter-spacing: 0.22em; text-transform: uppercase;
+    color: rgba(255,255,255,0.82);
+    text-shadow: 0 1px 8px rgba(80,40,10,0.35);
+  }
+</style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="dof"></div>
+  <div id="vignette"></div>
+  <div id="fade"></div>
+  <div id="tag">Voxel Farm &middot; Three.js Diorama</div>
+
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.js" } }
+  </script>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
