@@ -45,5 +45,12 @@ URL: http://127.0.0.1:8347/index.html
       outcrops 18->10.
 
 ## Phase D — Close
-- [ ] Apply mine tuning once agent settles; re-screenshot mine + overview
-- [ ] Final full-file syntax audit + git commit
+- [x] Mine dressing tuning applied by mine agent (riser bias + density calming);
+      re-screenshotted: terraces read clean, veins cluster on risers. 143.9 FPS, 0 errors.
+- [x] Final full-file syntax audit (11/11 OK, no Math.random, no CDN refs)
+- [x] git commit 2f0b80c (clean tree)
+
+## Result
+Circular 104-wide floating island, 5 themed 72° realms + central fountain plaza,
+5 morphing transition paths, ~43k instanced voxels / 152 draw calls, 21 frame-rate-
+independent animators, 129-144 FPS on Apple M5 Pro, zero console errors.
