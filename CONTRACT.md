@@ -299,11 +299,20 @@ terrain.buildMeshes(world);
 ```
 
 Camera/lighting/HUD/controls (foundation implements per spec §6):
-- `OrthographicCamera(-1, 1, 1, -1, 1, 500)`; `orbit.r = 120`; `frameCamera()` half-extent
+- `OrthographicCamera(-1, 1, 1, -1, 1, 1500)` (far raised from 500 so free flight never
+  clips the isle); `orbit.r = 120`; `frameCamera()` half-extent
   ≈ 58 (fit island + margin); zoom clamps `0.45..4.5`.
-- Controls: RMB drag = orbit (polar clamp 0.35..1.35), wheel = zoom, **LMB drag = pan** and
-  **WASD/arrows = pan** along camera-relative XZ; `orbit.target` clamped to `r <= 46`,
-  `y` stays near 3.
+- Controls (v1.3.0, Roblox Studio flycam spec): first-person noclip rig on a **perspective**
+  camera (FOV 70) — `orbit.target` is an invisible body and the camera sits at its eyes.
+  RMB drag = yaw/pitch (roll locked 0, pitch clamped ±89° via pol 1°..179°) with the cursor
+  **pointer-locked** while held (raw movementX/Y; raw client deltas as fallback). WASD/arrows
+  thrust along the camera basis (W/S include pitch), Q/E on global ±Y; the combined direction
+  is normalized (diagonals never exceed `MOVE_SPEED` = 32) and scaled by deltaTime. Wheel =
+  dolly along the view vector (zoom = camera closer/farther). No collision, no bounds;
+  `orbit.target` is NEVER clamped or snapped back. Presets drop the body into a realm at eye
+  height (`terrain.heightAt + 1.7`) facing outward, or hover at the postcard vantage
+  (0 Overview); then you fly off freely. Fog near/far slide with the body's 3D distance past
+  ~120 so the isle stays visible anywhere; camera far = 1500.
 - Quick-focus keys `0..5` + HUD pill buttons: smoothly damp `orbit.target/tAz/tZoom`
   (and a sensible `tPol`) per preset:
   - 0 Overview: target (0,3,0), zoom 1, az π/4, pol 1.0647
@@ -312,14 +321,18 @@ Camera/lighting/HUD/controls (foundation implements per spec §6):
     fine; pick whichever frames the area best — presets live in main.js).
 - Lights: keep legacy hemi/sun/fill/amb setup; `sun.shadow.camera` bounds ±68, near 5,
   far 240; `shadow.mapSize` 4096 if `renderer.capabilities.maxTextureSize >= 4096` else 2048;
-  keep bias/normalBias. `scene.fog = new THREE.Fog(0xffcf9e, 125, 290)`.
-- Sky: keep legacy gradient canvas texture + sun glow. Keep CSS DOF/vignette/fade.
+  keep bias/normalBias. `scene.fog = new THREE.Fog(0xffcf9e, 125, 290)`, with near/far sliding
+  outward together with the body's 3D distance to the isle once past ~120, so the isle stays
+  visible wherever free flight takes you.
+- Sky: keep legacy gradient canvas texture + sun glow. Keep CSS vignette/fade. (The old CSS
+  DOF `backdrop-filter` layer was REMOVED: it warped/smeared the scene during fast camera
+  motion — do not re-add it.)
 - Island bob: `world.position.y = sin(t*0.55)*0.14`. Clouds: port 3 legacy cloud groups,
   scaled/repositioned for the bigger island (y ≈ 16–22, spread r ≈ 30–55).
 - Loop: `clock.getDelta()` clamped 0.1; damp camera; run `ctx.anims`; render.
 - HUD (`index.html`): bottom-center glassmorphic pill bar, buttons
   `Overview · Farm · Mine · Fishing · Village · Observatory`, hint line
-  `LMB Pan · RMB Orbit · Scroll Zoom · Keys 0–5`. Update `#tag` to
+  `WASD Fly · Hold RMB to Look · Scroll Zoom · Keys 0–5`. Update `#tag` to
   `Voxel Isle · Five Realms Diorama`. Match golden-hour typography (Avenir Next stack).
 
 ## 7. Verification (every agent)

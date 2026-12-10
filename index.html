@@ -15,14 +15,6 @@
   #app { position: fixed; inset: 0; }
   canvas { display: block; }
 
-  /* Subtle depth-of-field: blur only toward the far screen edges (tilt-shift diorama feel) */
-  #dof {
-    position: fixed; inset: 0; pointer-events: none;
-    backdrop-filter: blur(3.2px) saturate(1.05);
-    -webkit-backdrop-filter: blur(3.2px) saturate(1.05);
-    -webkit-mask-image: radial-gradient(ellipse 74% 70% at 50% 44%, transparent 54%, rgba(0,0,0,0.8) 90%, #000 100%);
-    mask-image: radial-gradient(ellipse 74% 70% at 50% 44%, transparent 54%, rgba(0,0,0,0.8) 90%, #000 100%);
-  }
   /* Warm vignette to sell the golden-hour mood */
   #vignette {
     position: fixed; inset: 0; pointer-events: none;
@@ -96,7 +88,6 @@
 </head>
 <body>
   <div id="app"></div>
-  <div id="dof"></div>
   <div id="vignette"></div>
   <div id="fade"></div>
 
@@ -109,10 +100,10 @@
       <button class="hud-btn" data-preset="4">Village</button>
       <button class="hud-btn" data-preset="5">Observatory</button>
     </div>
-    <div class="hud-hint">LMB Pan &middot; RMB Orbit &middot; Scroll Zoom &middot; Keys 0&ndash;5</div>
+    <div class="hud-hint">WASD + Q/E Fly &middot; Hold RMB to Look &middot; Wheel Zoom &middot; Keys 0&ndash;5</div>
   </div>
 
-  <div id="tag">Voxel Isle &middot; Five Realms Diorama</div>
+  <div id="tag">Voxel Isle <span id="tag-version"></span> &middot; Five Realms Diorama</div>
 
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.js" } }

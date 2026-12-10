@@ -9,6 +9,12 @@ import * as fishing from './src/areas/fishing.js';
 import * as village from './src/areas/village.js';
 import * as observatory from './src/areas/observatory.js';
 
+/* Build stamp — single source of truth for the version shown top-left.
+   v1.0.0 = five-realms diorama release; v1.1.0 = free-flight controls rework;
+   v1.2.0 = first-person noclip flight (Roblox Studio fly style);
+   v1.3.0 = perspective flycam per spec (yaw/pitch, pointer lock, Q/E, dolly wheel). */
+const VERSION = '1.3.0';
+
 /* =====================================================================
    VOXEL ISLE — FIVE REALMS DIORAMA
    Floating 104-wide voxel island with a central plaza and five realms
@@ -19,8 +25,10 @@ import * as observatory from './src/areas/observatory.js';
    - src/utils/*.js        : deterministic rng, palette, voxel builders
 
    Golden-hour look: warm hemi + sun + cool fill, ACES tone mapping,
-   gradient canvas sky, CSS edge DOF / vignette, gentle island bob.
-   Controls: LMB pan · RMB orbit · wheel zoom · keys 0-5 focus presets.
+   gradient canvas sky, CSS vignette, gentle island bob.
+   Controls: Roblox Studio flycam spec — perspective camera at the eyes of
+   an invisible body; RMB + mouse steers (pointer-locked, pitch ±89°, no
+   roll), WASD + Q/E fly, wheel dollies closer/farther, keys 0-5 presets.
    ===================================================================== */
 
 /* ---------------------------------------------------------------------
@@ -65,43 +73,70 @@ function makeSkyTexture() {
 scene.background = makeSkyTexture();
 scene.fog = new THREE.Fog(0xffcf9e, 125, 290);
 
-/* ---------------------------------------------------------------------
-   Orthographic isometric camera + orbit / zoom / pan state
-   --------------------------------------------------------------------- */
-const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 500);
-const orbit = {
-  target: new THREE.Vector3(0, 3, 0),
-  tTarget: new THREE.Vector3(0, 3, 0),
-  r: 120,
-  az: Math.PI / 4, pol: 1.0647, zoom: 1,     // current
-  tAz: Math.PI / 4, tPol: 1.0647, tZoom: 1,  // smoothed targets
-};
-
-const ZOOM_MIN = 0.45;
-const ZOOM_MAX = 4.5;
-
-function applyCamera() {
-  const sp = Math.sin(orbit.pol);
-  const cp = Math.cos(orbit.pol);
-  camera.position.set(
-    orbit.target.x + orbit.r * sp * Math.sin(orbit.az),
-    orbit.target.y + orbit.r * cp,
-    orbit.target.z + orbit.r * sp * Math.cos(orbit.az)
-  );
-  camera.lookAt(orbit.target);
-  camera.zoom = orbit.zoom;
-  camera.updateProjectionMatrix();
+// The warm haze band slides outward with the view once you fly well past
+// the isle, so the island never disappears into an empty void no matter
+// how far you roam (free flight must never strand the player).
+const FOG_NEAR = 125;
+const FOG_FAR = 290;
+const FOG_HOME = 120; // haze starts sliding once the body is past this range
+const FOG_ORIGIN = new THREE.Vector3(0, 3, 0);
+function updateFog() {
+  const drift = Math.max(0, orbit.target.distanceTo(FOG_ORIGIN) - FOG_HOME);
+  scene.fog.near = FOG_NEAR + drift;
+  scene.fog.far = FOG_FAR + drift;
 }
 
-// Fit the 104-wide island with a comfortable margin; recomputed on resize.
+/* ---------------------------------------------------------------------
+   Perspective flycam at the body's eyes + yaw / pitch state
+   --------------------------------------------------------------------- */
+// Perspective flycam (Roblox Studio style), FOV 70 like Roblox's default.
+// Perspective is what makes flying closer actually magnify the world.
+// far = 1500 (not 500): free flight can carry the view far past the isle,
+// and the island must stay inside the frustum wherever you roam.
+const camera = new THREE.PerspectiveCamera(
+  70,
+  window.innerWidth / Math.max(1, window.innerHeight),
+  0.5,
+  1500
+);
+// `target` is the invisible character's position — the "body" the camera is
+// glued to, Roblox-Studio-fly style. tTarget is its smoothed destination.
+// HOME is the old orbit-cam perch: hovering off the rim at the postcard angle.
+const HOME = new THREE.Vector3(74.2, 61.5, 74.2);
+const orbit = {
+  target: HOME.clone(),
+  tTarget: HOME.clone(),
+  az: Math.PI / 4, pol: 1.0647,    // current yaw / polar angle
+  tAz: Math.PI / 4, tPol: 1.0647,  // smoothed targets
+};
+
+// Pitch clamp ±89° (spec): pol is measured from +Y, so pitch = 90° - pol.
+// Roll stays 0 for free — lookAt with a world-up reference never tilts.
+const POL_MIN = (1 * Math.PI) / 180;
+const POL_MAX = (179 * Math.PI) / 180;
+
+// First-person rig: the camera sits exactly at the invisible body's eyes and
+// looks along the view vector defined by az/pol (full pitch range).
+const _fwd = new THREE.Vector3();
+function viewForward(out) {
+  const sp = Math.sin(orbit.pol);
+  const cp = Math.cos(orbit.pol);
+  return out.set(-sp * Math.sin(orbit.az), -cp, -sp * Math.cos(orbit.az));
+}
+
+function applyCamera() {
+  viewForward(_fwd);
+  camera.position.copy(orbit.target);
+  camera.lookAt(
+    orbit.target.x + _fwd.x,
+    orbit.target.y + _fwd.y,
+    orbit.target.z + _fwd.z
+  );
+}
+
+// Keep the projection aspect in sync with the window; recomputed on resize.
 function frameCamera() {
-  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-  const HALF_EXTENT = 58;
-  const halfH = Math.max(HALF_EXTENT, HALF_EXTENT / aspect);
-  camera.left = -halfH * aspect;
-  camera.right = halfH * aspect;
-  camera.top = halfH;
-  camera.bottom = -halfH;
+  camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
   camera.updateProjectionMatrix();
 }
 frameCamera();
@@ -198,10 +233,17 @@ const clouds = [];
    --------------------------------------------------------------------- */
 const AREA_KEYS = ['farm', 'mine', 'fishing', 'village', 'observatory'];
 
+const EYE_HEIGHT = 1.7;
+/* Body height for "stand here" presets: eyes a head above the ground top. */
+function groundEyeY(x, z) {
+  const h = terrain.heightAt(Math.round(x), Math.round(z));
+  return Math.max(h, 0) + EYE_HEIGHT;
+}
+
 function focusPreset(n) {
   if (n === 0) {
-    orbit.tTarget.set(0, 3, 0);
-    orbit.tZoom = 1;
+    // Overview: hover off the rim at the old diorama postcard angle.
+    orbit.tTarget.copy(HOME);
     orbit.tAz = Math.PI / 4;
     orbit.tPol = 1.0647;
     return;
@@ -210,93 +252,82 @@ function focusPreset(n) {
   if (!sectorId) return;
   const pt = sectorPoint(sectorId, 30);
   const th = SECTOR_CENTERS[sectorId] * Math.PI / 180;
-  orbit.tTarget.set(pt.x, 3, pt.z);
-  orbit.tZoom = 2.0;
-  // Camera sits between the plaza and the area, looking outward.
+  // Drop the body into the realm at eye height, facing outward from the plaza.
+  orbit.tTarget.set(pt.x, groundEyeY(pt.x, pt.z), pt.z);
   orbit.tAz = -Math.PI / 2 - th;
-  orbit.tPol = 1.02;
+  orbit.tPol = 1.3;
 }
 
 /* ---------------------------------------------------------------------
-   Controls: LMB pan · RMB orbit · wheel zoom · WASD/arrows pan · keys 0-5
+   Controls (Roblox Studio flycam spec): an invisible character (orbit.target)
+   with a perspective camera at its eyes. Hold RMB + mouse = yaw/pitch
+   (roll locked, pitch clamped ±89°, cursor pointer-locked while held);
+   WASD thrusts along the view vector, Q/E rise/sink on the global Y axis;
+   wheel dollies the camera closer / farther; keys 0-5 focus presets.
+
+   Noclip: no collision, no bounds — fly through terrain, under the isle,
+   way out into the void. The view is never clamped or pulled back; HUD /
+   number-key jumps glide the body somewhere, then you fly off freely.
    --------------------------------------------------------------------- */
 const dom = renderer.domElement;
 dom.style.cursor = 'grab';
 dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
-let mode = null; // 'pan' | 'orbit'
+let mode = null; // 'look' while RMB is held
 let lastX = 0;
 let lastY = 0;
 
-function clampTarget(v) {
-  const rr = Math.hypot(v.x, v.z);
-  if (rr > 46) {
-    const k = 46 / rr;
-    v.x *= k;
-    v.z *= k;
-  }
-  v.y = 3;
-}
-
-function panByScreen(dx, dy) {
-  const viewH = (camera.top - camera.bottom) / orbit.zoom;
-  const s = viewH / Math.max(1, window.innerHeight);
-  const az = orbit.az;
-  const rightX = Math.cos(az);
-  const rightZ = -Math.sin(az);
-  const fwdX = -Math.sin(az);
-  const fwdZ = -Math.cos(az);
-  const mx = -(rightX * dx + fwdX * dy) * s;
-  const mz = -(rightZ * dx + fwdZ * dy) * s;
-  orbit.target.x += mx;
-  orbit.target.z += mz;
-  orbit.tTarget.x += mx;
-  orbit.tTarget.z += mz;
-  clampTarget(orbit.target);
-  clampTarget(orbit.tTarget);
-}
-
 dom.addEventListener('mousedown', (e) => {
-  if (e.button === 2) mode = 'orbit';
-  else if (e.button === 0) mode = 'pan';
-  else return;
+  if (e.button !== 2) return;
+  mode = 'look';
   lastX = e.clientX;
   lastY = e.clientY;
   dom.style.cursor = 'grabbing';
+  // Pointer-lock the cursor so steering never hits a screen edge.
+  const req = dom.requestPointerLock && dom.requestPointerLock();
+  if (req && req.catch) req.catch(() => {}); // fall back to raw deltas if refused
   e.preventDefault();
 });
 
 window.addEventListener('mousemove', (e) => {
   if (!mode) return;
-  const dx = e.clientX - lastX;
-  const dy = e.clientY - lastY;
-  lastX = e.clientX;
-  lastY = e.clientY;
-  if (mode === 'orbit') {
-    orbit.tAz -= dx * 0.006;
-    orbit.tPol = THREE.MathUtils.clamp(orbit.tPol - dy * 0.005, 0.35, 1.35);
-  } else {
-    panByScreen(dx, dy);
+  const locked = document.pointerLockElement === dom;
+  const dx = locked ? e.movementX : e.clientX - lastX;
+  const dy = locked ? e.movementY : e.clientY - lastY;
+  if (!locked) {
+    lastX = e.clientX;
+    lastY = e.clientY;
   }
+  orbit.tAz -= dx * 0.006;
+  orbit.tPol = THREE.MathUtils.clamp(orbit.tPol - dy * 0.005, POL_MIN, POL_MAX);
 });
 
 window.addEventListener('mouseup', (e) => {
-  if ((e.button === 2 && mode === 'orbit') || (e.button === 0 && mode === 'pan')) {
+  if (e.button !== 2) return;
+  mode = null;
+  dom.style.cursor = 'grab';
+  if (document.pointerLockElement === dom) document.exitPointerLock();
+});
+
+// If the lock drops unexpectedly (Esc), stop steering and restore the cursor.
+document.addEventListener('pointerlockchange', () => {
+  if (mode && document.pointerLockElement !== dom) {
     mode = null;
     dom.style.cursor = 'grab';
   }
 });
 
+// Wheel = zoom in the literal sense: dolly the camera along the view vector.
 dom.addEventListener('wheel', (e) => {
   e.preventDefault();
-  orbit.tZoom = THREE.MathUtils.clamp(
-    orbit.tZoom * (e.deltaY > 0 ? 0.88 : 1.14),
-    ZOOM_MIN,
-    ZOOM_MAX
-  );
+  const step = THREE.MathUtils.clamp(-e.deltaY * 0.1, -25, 25);
+  const f = viewForward(_fwd);
+  orbit.tTarget.x += f.x * step;
+  orbit.tTarget.y += f.y * step;
+  orbit.tTarget.z += f.z * step;
 }, { passive: false });
 
-// --- keyboard: WASD / arrows pan, digits 0-5 focus ---
+// --- keyboard: WASD/QE + arrows fly, digits 0-5 focus ---
 const keys = new Set();
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -312,31 +343,45 @@ window.addEventListener('keyup', (e) => {
 });
 window.addEventListener('blur', () => keys.clear());
 
-function stepKeyboardPan(dt) {
+// Flycam movement (spec): WASD/arrows thrust along the camera's basis —
+// W/S along the look vector (pitch included), A/D strafe on the right
+// vector — and Q/E rise/sink on the global Y axis. The combined direction
+// is normalized so diagonals never exceed moveSpeed, and everything is
+// multiplied by deltaTime for frame-rate independence.
+const MOVE_SPEED = 32;
+
+function stepFlight(dt) {
   let mx = 0;
   let mz = 0;
+  let my = 0;
   if (keys.has('w') || keys.has('arrowup')) mz += 1;
   if (keys.has('s') || keys.has('arrowdown')) mz -= 1;
   if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
   if (keys.has('d') || keys.has('arrowright')) mx += 1;
-  if (!mx && !mz) return;
+  if (keys.has('e')) my += 1;
+  if (keys.has('q')) my -= 1;
+  if (!mx && !mz && !my) return;
 
-  const len = Math.hypot(mx, mz);
-  const step = 20 * dt;
-  const az = orbit.az;
-  const fwdX = -Math.sin(az);
-  const fwdZ = -Math.cos(az);
-  const rightX = Math.cos(az);
-  const rightZ = -Math.sin(az);
-  const dx = ((fwdX * mz + rightX * mx) / len) * step;
-  const dz = ((fwdZ * mz + rightZ * mx) / len) * step;
+  const f = viewForward(_fwd);
+  const rightX = Math.cos(orbit.az);
+  const rightZ = -Math.sin(orbit.az);
+  let vx = f.x * mz + rightX * mx;
+  let vy = f.y * mz + my;
+  let vz = f.z * mz + rightZ * mx;
+  const vl = Math.hypot(vx, vy, vz) || 1;
+  vx /= vl;
+  vy /= vl;
+  vz /= vl;
 
-  orbit.target.x += dx;
-  orbit.target.z += dz;
-  orbit.tTarget.x += dx;
-  orbit.tTarget.z += dz;
-  clampTarget(orbit.target);
-  clampTarget(orbit.tTarget);
+  const sx = vx * MOVE_SPEED * dt;
+  const sy = vy * MOVE_SPEED * dt;
+  const sz = vz * MOVE_SPEED * dt;
+  orbit.target.x += sx;
+  orbit.target.y += sy;
+  orbit.target.z += sz;
+  orbit.tTarget.x += sx;
+  orbit.tTarget.y += sy;
+  orbit.tTarget.z += sz;
 }
 
 // --- HUD pill bar ---
@@ -389,16 +434,16 @@ function tick() {
   fpsFrames++;
   adaptResolution();
 
-  // camera: shortest-path azimuth smoothing + damped target / pol / zoom
+  // camera: shortest-path azimuth smoothing + damped polar / position
   const dAz = Math.atan2(Math.sin(orbit.tAz - orbit.az), Math.cos(orbit.tAz - orbit.az));
   const k = 1 - Math.exp(-10 * dt);
   orbit.az += dAz * k;
   orbit.pol += (orbit.tPol - orbit.pol) * k;
-  orbit.zoom += (orbit.tZoom - orbit.zoom) * k;
   orbit.target.lerp(orbit.tTarget, k);
 
-  stepKeyboardPan(dt);
+  stepFlight(dt);
   applyCamera();
+  updateFog();
 
   // the floating island bobs very gently
   world.position.y = Math.sin(t * 0.55) * 0.14;
@@ -424,5 +469,8 @@ window.addEventListener('resize', () => {
   applyCamera();
 });
 
+// Version stamp next to the title in the top-left HUD tag.
+document.getElementById('tag-version').textContent = 'v' + VERSION;
+
 // Exposed for local debugging in the console (not used by any module).
-window.__voxelIsle = { scene, camera, world, terrain, terrainMesh, orbit, renderer, ctx };
+window.__voxelIsle = { scene, camera, world, terrain, terrainMesh, orbit, renderer, ctx, version: VERSION };
